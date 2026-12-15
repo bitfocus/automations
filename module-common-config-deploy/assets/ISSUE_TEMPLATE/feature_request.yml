@@ -3,6 +3,7 @@ description: Request a new feature within this module
 title: '[Feature]: '
 labels:
   - enhancement
+type: Enhancement
 body:
   - type: checkboxes
     attributes:
