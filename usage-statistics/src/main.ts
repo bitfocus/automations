@@ -1,16 +1,18 @@
-import { PrismaClient } from './prisma/client.js'
-import { PrismaMariaDb } from '@prisma/adapter-mariadb'
-import { runUsers } from './users-data.js'
-import { runModules } from './modules-data.js'
-import { runModuleVersions } from './module-versions-data.js'
-import { runPlatforms } from './platforms.js'
-import { runPlatformStats } from './platform-stats.js'
-import type { AppStore } from './types.js'
-import * as mariadb from 'mariadb'
-import { runSurfaceCounts, runSurfaceTotals } from './surfaces.js'
-import { runFeatures } from './features.js'
-import { DRY_RUN } from './util.js'
 import { parseArgs } from 'node:util'
+
+import { PrismaMariaDb } from '@prisma/adapter-mariadb'
+import * as mariadb from 'mariadb'
+
+import { runFeatures } from './features.js'
+import { runModuleVersions } from './module-versions-data.js'
+import { runModules } from './modules-data.js'
+import { runPlatformStats } from './platform-stats.js'
+import { runPlatforms } from './platforms.js'
+import { PrismaClient } from './prisma/client.js'
+import { runSurfaceCounts, runSurfaceTotals } from './surfaces.js'
+import { runUsers } from './users-data.js'
+import { DRY_RUN } from './util.js'
+import type { AppStore } from './types.js'
 
 const COLLECTORS: Record<string, (store: AppStore) => Promise<void>> = {
 	users: runUsers,

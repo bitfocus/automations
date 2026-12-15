@@ -1,8 +1,9 @@
-import { DRY_RUN, runQuery } from './util.js'
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { AppStore } from './types.js'
+
 import { CompanionPlatforms, StatsSamplePeriod } from './prisma/client.js'
+import { DRY_RUN, runQuery } from './util.js'
+import type { AppStore } from './types.js'
 
 function translateResults(stats: any[], type: StatsSamplePeriod): Omit<CompanionPlatforms, 'id' | 'ts'>[] {
 	return stats.map(({ users, os_platform, os_arch }) => ({
@@ -21,7 +22,10 @@ async function writeData(store: AppStore, stats: any[], type: StatsSamplePeriod)
 	const data = translateResults(stats, type)
 
 	if (DRY_RUN) {
-		await writeFile(path.join(import.meta.dirname, `../dry-run/platforms-${type}.json`), JSON.stringify(data, null, 2))
+		await writeFile(
+			path.join(import.meta.dirname, `../dry-run/platforms-${type}.json`),
+			JSON.stringify(data, null, 2)
+		)
 	} else {
 		const res = await store.prismaDest.companionPlatforms.createMany({ data })
 		console.log(`Inserted ${res.count} records for platforms ${type}`)

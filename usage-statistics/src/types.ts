@@ -1,5 +1,6 @@
-import type { PrismaClient } from './prisma/client.js'
 import type * as mariadb from 'mariadb'
+
+import type { PrismaClient } from './prisma/client.js'
 
 export interface AppStore {
 	prismaDest: PrismaClient

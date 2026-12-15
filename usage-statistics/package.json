@@ -16,10 +16,11 @@
 		"db:generate": "prisma generate",
 		"db:push": "prisma db push"
 	},
-	"prettier": "@sofie-automation/code-standard-preset/.prettierrc.json",
+	"prettier": "@sofie-automation/code-standard-preset/prettier.config.mjs",
 	"devDependencies": {
-		"@sofie-automation/code-standard-preset": "^3.2.2",
+		"@sofie-automation/code-standard-preset": "^4.1.0",
 		"@types/node": "^26.6.12",
+		"dotenv": "^17.4.2",
 		"eslint": "^10.17.0",
 		"prettier": "^3.10.2",
 		"prisma": "^7.10.1",

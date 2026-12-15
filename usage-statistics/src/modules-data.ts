@@ -1,8 +1,9 @@
-import { DRY_RUN, runQuery } from './util.js'
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { AppStore } from './types.js'
+
 import { CompanionModules, StatsSamplePeriod } from './prisma/client.js'
+import { DRY_RUN, runQuery } from './util.js'
+import type { AppStore } from './types.js'
 
 function formatQuery(interval: string) {
 	return `
@@ -49,7 +50,10 @@ export async function runModules(store: AppStore): Promise<void> {
 		const data = convertModules(stats, type)
 
 		if (DRY_RUN) {
-			await writeFile(path.join(import.meta.dirname, `../dry-run/modules-${type}.json`), JSON.stringify(data, null, 2))
+			await writeFile(
+				path.join(import.meta.dirname, `../dry-run/modules-${type}.json`),
+				JSON.stringify(data, null, 2)
+			)
 		} else {
 			const res = await store.prismaDest.companionModules.createMany({ data })
 			console.log(`Inserted ${res.count} records for modules ${type}`)

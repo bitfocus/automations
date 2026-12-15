@@ -1,8 +1,9 @@
-import { DRY_RUN, runQuery } from './util.js'
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { AppStore } from './types.js'
+
 import { CompanionModuleVersions, StatsSamplePeriod } from './prisma/client.js'
+import { DRY_RUN, runQuery } from './util.js'
+import type { AppStore } from './types.js'
 
 function formatQuery(interval: string) {
 	return `

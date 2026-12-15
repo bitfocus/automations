@@ -1,8 +1,9 @@
-import { DRY_RUN, runQuery } from './util.js'
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { AppStore } from './types.js'
+
 import { CompanionFeatureNumeric, CompanionFeatureValues, StatsSamplePeriod } from './prisma/client.js'
+import { DRY_RUN, runQuery } from './util.js'
+import type { AppStore } from './types.js'
 
 /**
  * Generic scraping of the CompanionFeatures table.
@@ -136,8 +137,15 @@ function formatValue(column: FeatureColumn, raw: unknown): string {
 			return Number(raw) ? 'true' : 'false'
 		case 'numeric':
 			return column.exact ? String(Number(raw)) : bucketNumber(Number(raw))
-		case 'categorical':
-			return String(raw as string | number).slice(0, 64)
+		case 'categorical': {
+			const text =
+				typeof raw === 'string'
+					? raw
+					: typeof raw === 'number' || typeof raw === 'boolean' || typeof raw === 'bigint'
+						? String(raw)
+						: JSON.stringify(raw)
+			return text.slice(0, 64)
+		}
 	}
 }
 

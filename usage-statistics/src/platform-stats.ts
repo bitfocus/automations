@@ -1,8 +1,9 @@
-import { DRY_RUN, runQuery } from './util.js'
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { AppStore } from './types.js'
+
 import { CompanionPlatformStats, StatsSamplePeriod } from './prisma/client.js'
+import { DRY_RUN, runQuery } from './util.js'
+import type { AppStore } from './types.js'
 
 function translateResults(stats: any[], type: StatsSamplePeriod): Omit<CompanionPlatformStats, 'id' | 'ts'>[] {
 	const groupedStats: Record<string, number> = {}
