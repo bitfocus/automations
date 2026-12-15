@@ -50,7 +50,29 @@ for (const pr of prs.data.items) {
 				merge_method: 'merge',
 			})
 		}
+
+		await deleteBranch(name, pr.number)
 	} catch (e) {
 		console.log(`${pr.html_url} Merge failed: ${e}`)
+	}
+}
+
+async function deleteBranch(repo, pullNumber) {
+	try {
+		const { data: fullPr } = await octokit.rest.pulls.get({ owner: 'bitfocus', repo, pull_number: pullNumber })
+		// Only delete branches that live in the same repo (not forks)
+		if (fullPr.head.repo?.full_name !== fullPr.base.repo.full_name) return
+		// Only delete branches with the name form dependabot creates
+		if (!fullPr.head.ref.startsWith('dependabot/')) {
+			console.log(`${repo}#${pullNumber} Not deleting unexpected branch: ${fullPr.head.ref}`)
+			return
+		}
+
+		await octokit.rest.git.deleteRef({ owner: 'bitfocus', repo, ref: `heads/${fullPr.head.ref}` })
+		console.log(`Deleted branch ${fullPr.head.ref} from ${repo}`)
+	} catch (e) {
+		// 422/404 means the branch is already gone (eg the repo auto-deletes on merge)
+		if (e.status === 422 || e.status === 404) return
+		console.log(`${repo}#${pullNumber} Branch delete failed: ${e}`)
 	}
 }
