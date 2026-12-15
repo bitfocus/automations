@@ -1,10 +1,10 @@
-FROM node:24-alpine
+FROM node:26-alpine
 RUN apk add --no-cache tzdata
 
 WORKDIR /app
 COPY . .
 
-RUN corepack enable
+RUN npm install -g corepack
 RUN yarn install --immutable
 
 CMD ["node", "./main.mjs"]
