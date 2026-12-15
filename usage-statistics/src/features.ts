@@ -69,7 +69,7 @@ function bucketNumber(value: number): string {
 }
 
 function versionGroup(appVersion: string | null | undefined): string {
-	const match = /^(\d+)\.(\d+)/.exec(appVersion ?? '')
+	const match = /^v?(\d+)\.(\d+)/.exec(appVersion ?? '')
 	return match ? `${match[1]}.${match[2]}` : 'other'
 }
 
