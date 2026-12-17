@@ -18,7 +18,6 @@ export async function runPortalModuleUsage(store: AppStore): Promise<void> {
 	// Decided once, so that a retry past midnight doesn't change the day
 	const date = formatPortalDate(new Date())
 
-	// One at a time, as the portal can deadlock when storing both at once
 	for (const [moduleType, sourceType] of MODULE_TYPES) {
 		await runQuery(`Portal usage ${moduleType}`, async () => {
 			const rows: any[] = await store.srcDb.query(
