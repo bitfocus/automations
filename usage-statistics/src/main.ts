@@ -8,6 +8,7 @@ import { runModuleVersions } from './module-versions-data.js'
 import { runModules } from './modules-data.js'
 import { runPlatformStats } from './platform-stats.js'
 import { runPlatforms } from './platforms.js'
+import { runPortalModuleUsage } from './portal-module-usage.js'
 import { PrismaClient } from './prisma/client.js'
 import { runSurfaceCounts, runSurfaceTotals } from './surfaces.js'
 import { runUsers } from './users-data.js'
@@ -23,6 +24,7 @@ const COLLECTORS: Record<string, (store: AppStore) => Promise<void>> = {
 	'surface-counts': runSurfaceCounts,
 	'surface-totals': runSurfaceTotals,
 	features: runFeatures,
+	'portal-module-usage': runPortalModuleUsage,
 }
 
 // Usage: main.js [--dry-run] [collector...]
