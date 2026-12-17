@@ -12,6 +12,7 @@
 		"lint": "yarn lint:raw .",
 		"lint-fix": "yarn lint --fix",
 		"dev": "tsx --env-file .env src/main.ts",
+		"backfill-portal": "tsx --env-file .env src/backfill-portal.ts",
 		"eslint": "./node_modules/.bin/eslint",
 		"db:generate": "prisma generate",
 		"db:push": "prisma db push"

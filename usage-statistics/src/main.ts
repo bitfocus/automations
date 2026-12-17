@@ -5,7 +5,7 @@ import * as mariadb from 'mariadb'
 
 import { runFeatures } from './features.js'
 import { runModuleVersions } from './module-versions-data.js'
-import { runModules } from './modules-data.js'
+import { runModules, runSurfaceModules } from './modules-data.js'
 import { runPlatformStats } from './platform-stats.js'
 import { runPlatforms } from './platforms.js'
 import { PrismaClient } from './prisma/client.js'
@@ -17,6 +17,7 @@ import type { AppStore } from './types.js'
 const COLLECTORS: Record<string, (store: AppStore) => Promise<void>> = {
 	users: runUsers,
 	modules: runModules,
+	'surface-modules': runSurfaceModules,
 	'module-versions': runModuleVersions,
 	platforms: runPlatforms,
 	'platform-stats': runPlatformStats,
