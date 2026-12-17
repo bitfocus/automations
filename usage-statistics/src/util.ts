@@ -19,16 +19,37 @@ export async function runWithRetry(identifier: string, fcn: () => Promise<void>)
 	}
 }
 
-export async function runQuery(identifier: string, runFn: () => Promise<void>): Promise<void> {
+let sourceQueue: Promise<unknown> = Promise.resolve()
+
+/**
+ * Wait for everything else using the source db to finish before running this.
+ * The single connection only handles one query at a time anyway. Must not be nested, as it would wait for itself
+ */
+export async function runExclusive<T>(fn: () => Promise<T>): Promise<T> {
+	const result = sourceQueue.then(fn)
+	sourceQueue = result.catch(() => undefined)
+	return result
+}
+
+async function runTimed(identifier: string, fn: () => Promise<void>): Promise<void> {
 	const start = performance.now()
-	await runWithRetry(identifier, async () => {
-		await runFn()
+	try {
+		await fn()
+	} finally {
+		console.log(`${identifier} took ${performance.now() - start}ms`)
+	}
+}
+
+/** Run something with a retry, logging how long it took and any failure. This never throws */
+export async function runTask(identifier: string, runFn: () => Promise<void>): Promise<void> {
+	await runWithRetry(identifier, async () => runTimed(identifier, runFn)).catch((e) => {
+		console.error(`${identifier} failed`, e)
 	})
-		.catch((e) => {
-			console.error(`${identifier} failed`, e)
-		})
-		.finally(() => {
-			const duration = performance.now() - start
-			console.log(`${identifier} took ${duration}ms`)
-		})
+}
+
+/** The same as `runTask`, for anything which queries the source db. Time spent waiting for other queries isn't logged */
+export async function runQuery(identifier: string, runFn: () => Promise<void>): Promise<void> {
+	await runWithRetry(identifier, async () => runExclusive(async () => runTimed(identifier, runFn))).catch((e) => {
+		console.error(`${identifier} failed`, e)
+	})
 }

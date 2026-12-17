@@ -1,7 +1,7 @@
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
-import { DRY_RUN, runQuery } from './util.js'
+import { DRY_RUN, runTask } from './util.js'
 
 export type PortalModuleType = 'companion-connection' | 'companion-surface'
 
@@ -82,7 +82,7 @@ export async function sendQueriedUsage(
 		return
 	}
 
-	await runQuery(`Send ${moduleType} to portal`, async () =>
+	await runTask(`Send ${moduleType} to portal`, async () =>
 		postModuleUsage({ source: 'COMPANION', moduleType, date: rows[0].date, modules })
 	)
 }

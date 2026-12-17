@@ -20,6 +20,19 @@ model CompanionModules {
   @@map("companion_modules")
 }
 
+// Users of each surface module, the same as CompanionModules is for connections
+model CompanionSurfaceModules {
+  id         Int               @id @default(autoincrement())
+  type       StatsSamplePeriod
+  module     String            @db.VarChar(64)
+  user_count Int
+  ts         DateTime          @default(now()) @db.DateTime(0)
+
+  @@index([module], map: "module")
+  @@index([ts], map: "ts")
+  @@index([type], map: "type")
+}
+
 model CompanionModuleVersions {
   id         Int               @id @default(autoincrement())
   type       StatsSamplePeriod
