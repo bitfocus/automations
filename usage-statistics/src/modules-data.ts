@@ -1,6 +1,7 @@
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
+import { sendQueriedUsage } from './portal.js'
 import { CompanionModules, StatsSamplePeriod } from './prisma/client.js'
 import { DRY_RUN, runQuery } from './util.js'
 import type { AppStore } from './types.js'
@@ -9,7 +10,8 @@ function formatQuery(interval: string) {
 	return `
 		SELECT 
 			km.module_name as module,
-			COUNT(DISTINCT muls.user_id) as users
+			COUNT(DISTINCT muls.user_id) as users,
+			CAST(CURRENT_DATE AS CHAR) as date
 		FROM KnownModule km
 		INNER JOIN ModuleUserLastSeen muls ON km.id = muls.module_id
 		WHERE km.module_type = 'CONNECTION'
@@ -68,6 +70,7 @@ export async function runModules(store: AppStore): Promise<void> {
 		runQuery('Modules 7day', async () => {
 			const rows = await store.srcDb.query(formatQuery('7 day'))
 			await writeData(rows, StatsSamplePeriod.day7)
+			await sendQueriedUsage('companion-connection', rows)
 		}),
 		runQuery('Modules 1day', async () => {
 			const rows = await store.srcDb.query(formatQuery('24 hour'))

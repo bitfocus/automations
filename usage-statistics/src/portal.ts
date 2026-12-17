@@ -1,7 +1,7 @@
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
-import { DRY_RUN } from './util.js'
+import { DRY_RUN, runQuery } from './util.js'
 
 export type PortalModuleType = 'companion-connection' | 'companion-surface'
 
@@ -17,6 +17,14 @@ export interface PortalModuleUsage {
 
 export function isPortalConfigured(): boolean {
 	return !!process.env.PORTAL_URL && !!process.env.PORTAL_USAGE_SECRET
+}
+
+/** Whether usage should be sent to the portal, or to a file in a dry run */
+export function isPortalEnabled(): boolean {
+	if (DRY_RUN || isPortalConfigured()) return true
+
+	console.warn('Not sending usage to the portal, PORTAL_URL and PORTAL_USAGE_SECRET are not set')
+	return false
 }
 
 export function formatPortalDate(date: Date): string {
@@ -56,4 +64,25 @@ export async function postModuleUsage(usage: PortalModuleUsage): Promise<void> {
 
 	const result = (await response.json()) as { stored: number; unknownModules: string[] }
 	console.log(`Sent ${id} to portal: ${result.stored} stored, ${result.unknownModules.length} unknown modules`)
+}
+
+/**
+ * Send the result of a 7 day usage query to the developer portal, if it is enabled.
+ * This handles its own retries and never throws, as the queries are too slow to be repeated because of the portal
+ */
+export async function sendQueriedUsage(
+	moduleType: PortalModuleType,
+	rows: { module: string; users: number | bigint; date: string }[]
+): Promise<void> {
+	if (!isPortalEnabled()) return
+
+	const modules = rows.filter((row) => !!row.module).map((row) => ({ name: row.module, users: Number(row.users) }))
+	if (modules.length === 0) {
+		console.warn(`No usage of any ${moduleType} modules, not sending to portal`)
+		return
+	}
+
+	await runQuery(`Send ${moduleType} to portal`, async () =>
+		postModuleUsage({ source: 'COMPANION', moduleType, date: rows[0].date, modules })
+	)
 }
