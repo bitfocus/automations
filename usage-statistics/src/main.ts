@@ -3,14 +3,14 @@ import { parseArgs } from 'node:util'
 import { PrismaMariaDb } from '@prisma/adapter-mariadb'
 import * as mariadb from 'mariadb'
 
-import { runFeatures } from './features.js'
+import { runFeatures, runSatelliteFeatures } from './features.js'
 import { runModuleVersions } from './module-versions-data.js'
 import { runModules, runSurfaceModules } from './modules-data.js'
-import { runPlatformStats } from './platform-stats.js'
-import { runPlatforms } from './platforms.js'
+import { runPlatformStats, runSatellitePlatformStats } from './platform-stats.js'
+import { runPlatforms, runSatellitePlatforms } from './platforms.js'
 import { PrismaClient } from './prisma/client.js'
 import { runSurfaceCounts, runSurfaceTotals } from './surfaces.js'
-import { runUsers } from './users-data.js'
+import { runSatelliteUsers, runUsers } from './users-data.js'
 import { DRY_RUN } from './util.js'
 import type { AppStore } from './types.js'
 
@@ -24,6 +24,10 @@ const COLLECTORS: Record<string, (store: AppStore) => Promise<void>> = {
 	'surface-counts': runSurfaceCounts,
 	'surface-totals': runSurfaceTotals,
 	features: runFeatures,
+	'satellite-users': runSatelliteUsers,
+	'satellite-platforms': runSatellitePlatforms,
+	'satellite-platform-stats': runSatellitePlatformStats,
+	'satellite-features': runSatelliteFeatures,
 }
 
 // Usage: main.js [--dry-run] [collector...]

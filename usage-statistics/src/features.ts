@@ -1,16 +1,20 @@
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
-import { CompanionFeatureNumeric, CompanionFeatureValues, StatsSamplePeriod } from './prisma/client.js'
+import {
+	CompanionFeatureNumeric,
+	CompanionFeatureValues,
+	SatelliteFeatureNumeric,
+	SatelliteFeatureValues,
+	StatsSamplePeriod,
+} from './prisma/client.js'
 import { DRY_RUN, runQuery } from './util.js'
 import type { AppStore } from './types.js'
 
 /**
- * Generic scraping of the CompanionFeatures table.
- * Every column is discovered at runtime, so new features reported by Companion get collected without changes here.
+ * Generic scraping of the CompanionFeatures and SatelliteFeatures tables.
+ * Every column is discovered at runtime, so new features reported by the apps get collected without changes here.
  */
-
-const SOURCE_TABLE = 'CompanionFeatures'
 
 // Columns which are not features
 const IGNORED_COLUMNS = new Set(['id', 'user_id', 'createdAt', 'updatedAt'])
@@ -32,20 +36,56 @@ interface FeatureOverride {
 	kind?: FeatureKind
 	/** 'exact' records every numeric value instead of bucketing */
 	buckets?: 'exact'
+	/** Reduce a categorical value to fewer distinct values. Not called for null */
+	normalise?: (value: string) => string
 }
 
-// Optional tweaks for specific columns. Columns not listed here use the default behaviour
-const FEATURE_OVERRIDES: Record<string, FeatureOverride | undefined> = {
-	gridMinCol: { buckets: 'exact' },
-	gridMaxCol: { buckets: 'exact' },
-	gridMinRow: { buckets: 'exact' },
-	gridMaxRow: { buckets: 'exact' },
+type FeatureValueRow = Omit<CompanionFeatureValues | SatelliteFeatureValues, 'id' | 'ts'>
+type FeatureNumericRow = Omit<CompanionFeatureNumeric | SatelliteFeatureNumeric, 'id' | 'ts'>
+
+interface FeatureSource {
+	/** Table to scrape in the source db */
+	table: string
+	label: string
+	/** Name used for collector output, such as dry-run files */
+	name: string
+	/** Optional tweaks for specific columns. Columns not listed here use the default behaviour */
+	overrides: Record<string, FeatureOverride | undefined>
+	insertValues: (store: AppStore, data: FeatureValueRow[]) => Promise<{ count: number }>
+	insertNumeric: (store: AppStore, data: FeatureNumericRow[]) => Promise<{ count: number }>
+}
+
+const COMPANION: FeatureSource = {
+	table: 'CompanionFeatures',
+	label: 'Features',
+	name: 'features',
+	overrides: {
+		gridMinCol: { buckets: 'exact' },
+		gridMaxCol: { buckets: 'exact' },
+		gridMinRow: { buckets: 'exact' },
+		gridMaxRow: { buckets: 'exact' },
+	},
+	insertValues: async (store, data) => store.prismaDest.companionFeatureValues.createMany({ data }),
+	insertNumeric: async (store, data) => store.prismaDest.companionFeatureNumeric.createMany({ data }),
+}
+
+const SATELLITE: FeatureSource = {
+	table: 'SatelliteFeatures',
+	label: 'Satellite Features',
+	name: 'satellite-features',
+	overrides: {
+		// Full build strings, such as '5.1.5+10077-stable-16804076de'
+		companionVersion: { normalise: versionGroup },
+	},
+	insertValues: async (store, data) => store.prismaDest.satelliteFeatureValues.createMany({ data }),
+	insertNumeric: async (store, data) => store.prismaDest.satelliteFeatureNumeric.createMany({ data }),
 }
 
 interface FeatureColumn {
 	name: string
 	kind: FeatureKind
 	exact: boolean
+	normalise?: (value: string) => string
 }
 
 const NUMERIC_BUCKETS: [min: number, label: string][] = [
@@ -93,11 +133,11 @@ function classifyColumn(dataType: string, columnType: string): FeatureKind | nul
 	}
 }
 
-async function discoverColumns(store: AppStore): Promise<FeatureColumn[]> {
+async function discoverColumns(store: AppStore, source: FeatureSource): Promise<FeatureColumn[]> {
 	const rows: any[] = await store.srcDb.query(
 		`SELECT COLUMN_NAME, DATA_TYPE, COLUMN_TYPE FROM information_schema.COLUMNS
 		WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION`,
-		[SOURCE_TABLE]
+		[source.table]
 	)
 
 	const columns: FeatureColumn[] = []
@@ -105,23 +145,20 @@ async function discoverColumns(store: AppStore): Promise<FeatureColumn[]> {
 		const name: string = row.COLUMN_NAME
 		if (IGNORED_COLUMNS.has(name) || IGNORED_PREFIXES.some((p) => name.startsWith(p))) continue
 
-		const override = FEATURE_OVERRIDES[name]
+		const override = source.overrides[name]
 		if (override?.exclude) continue
 
 		const kind =
 			override?.kind ?? classifyColumn(String(row.DATA_TYPE).toLowerCase(), String(row.COLUMN_TYPE).toLowerCase())
 		if (!kind) {
-			console.warn(`Features: skipping column ${name} of unsupported type ${row.COLUMN_TYPE}`)
+			console.warn(`${source.label}: skipping column ${name} of unsupported type ${row.COLUMN_TYPE}`)
 			continue
 		}
 
-		columns.push({ name, kind, exact: override?.buckets === 'exact' })
+		columns.push({ name, kind, exact: override?.buckets === 'exact', normalise: override?.normalise })
 	}
 	return columns
 }
-
-type FeatureValueRow = Omit<CompanionFeatureValues, 'id' | 'ts'>
-type FeatureNumericRow = Omit<CompanionFeatureNumeric, 'id' | 'ts'>
 
 /** Nearest-rank percentile of a sorted array */
 function percentile(sorted: number[], p: number): number {
@@ -144,7 +181,7 @@ function formatValue(column: FeatureColumn, raw: unknown): string {
 					: typeof raw === 'number' || typeof raw === 'boolean' || typeof raw === 'bigint'
 						? String(raw)
 						: JSON.stringify(raw)
-			return text.slice(0, 64)
+			return (column.normalise ? column.normalise(text) : text).slice(0, 64)
 		}
 	}
 }
@@ -248,26 +285,32 @@ function aggregate(
 	return { values, numeric }
 }
 
-async function writeData(store: AppStore, columns: FeatureColumn[], rows: any[], type: StatsSamplePeriod) {
+async function writeData(
+	store: AppStore,
+	source: FeatureSource,
+	columns: FeatureColumn[],
+	rows: any[],
+	type: StatsSamplePeriod
+) {
 	const { values, numeric } = aggregate(columns, rows, type)
 
 	if (DRY_RUN) {
 		await writeFile(
-			path.join(import.meta.dirname, `../dry-run/features-${type}.json`),
+			path.join(import.meta.dirname, `../dry-run/${source.name}-${type}.json`),
 			JSON.stringify({ columns, values, numeric }, (_k, v) => (typeof v === 'bigint' ? Number(v) : v), 2)
 		)
 	} else {
-		const res = await store.prismaDest.companionFeatureValues.createMany({ data: values })
-		console.log(`Inserted ${res.count} records for feature values ${type}`)
-		const res2 = await store.prismaDest.companionFeatureNumeric.createMany({ data: numeric })
-		console.log(`Inserted ${res2.count} records for feature numeric ${type}`)
+		const res = await source.insertValues(store, values)
+		console.log(`Inserted ${res.count} records for ${source.name} values ${type}`)
+		const res2 = await source.insertNumeric(store, numeric)
+		console.log(`Inserted ${res2.count} records for ${source.name} numeric ${type}`)
 	}
 }
 
-export async function runFeatures(store: AppStore): Promise<void> {
-	await runQuery('Features', async () => {
-		const columns = await discoverColumns(store)
-		if (columns.length === 0) throw new Error(`No feature columns found in ${SOURCE_TABLE}`)
+async function runFeaturesFor(store: AppStore, source: FeatureSource): Promise<void> {
+	await runQuery(source.label, async () => {
+		const columns = await discoverColumns(store, source)
+		if (columns.length === 0) throw new Error(`No feature columns found in ${source.table}`)
 
 		// Fetch the 30 day set once, and flag which rows also fall into the shorter periods.
 		// The periods are computed in sql to match the other collectors
@@ -278,22 +321,32 @@ export async function runFeatures(store: AppStore): Promise<void> {
 				updatedAt >= DATE_SUB(CURRENT_DATE, INTERVAL 7 day) AS in_day7,
 				updatedAt >= DATE_SUB(CURRENT_DATE, INTERVAL 24 hour) AS in_day1,
 				${columnList}
-			FROM \`${SOURCE_TABLE}\`
+			FROM \`${source.table}\`
 			WHERE updatedAt >= DATE_SUB(CURRENT_DATE, INTERVAL 30 day)
 		`)
 
-		await writeData(store, columns, rows, StatsSamplePeriod.day30)
+		await writeData(store, source, columns, rows, StatsSamplePeriod.day30)
 		await writeData(
 			store,
+			source,
 			columns,
 			rows.filter((r) => Number(r.in_day7)),
 			StatsSamplePeriod.day7
 		)
 		await writeData(
 			store,
+			source,
 			columns,
 			rows.filter((r) => Number(r.in_day1)),
 			StatsSamplePeriod.day1
 		)
 	})
+}
+
+export async function runFeatures(store: AppStore): Promise<void> {
+	await runFeaturesFor(store, COMPANION)
+}
+
+export async function runSatelliteFeatures(store: AppStore): Promise<void> {
+	await runFeaturesFor(store, SATELLITE)
 }

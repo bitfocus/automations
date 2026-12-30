@@ -146,6 +146,80 @@ model CompanionFeatureNumeric {
   @@map("companion_feature_numeric")
 }
 
+// Satellite equivalents of the Companion tables above, from the User table and SatelliteFeatures
+
+model SatelliteUsers {
+  id         Int               @id @default(autoincrement())
+  type       StatsSamplePeriod
+  version    String            @db.VarChar(64)
+  user_count Int
+  ts         DateTime          @default(now()) @db.DateTime(0)
+
+  @@index([ts])
+  @@index([type])
+  @@map("satellite_users")
+}
+
+model SatellitePlatforms {
+  id         Int               @id @default(autoincrement())
+  type       StatsSamplePeriod
+  platform   String            @db.VarChar(32)
+  arch       String            @db.VarChar(16)
+  user_count Int
+  ts         DateTime          @default(now()) @db.DateTime(0)
+
+  @@index([ts])
+  @@index([type])
+  @@map("satellite_platforms")
+}
+
+model SatellitePlatformStats {
+  id            Int               @id @default(autoincrement())
+  type          StatsSamplePeriod
+  platform      String            @db.VarChar(32)
+  release_group String            @db.VarChar(64)
+  user_count    Int
+  ts            DateTime          @default(now()) @db.DateTime(0)
+
+  @@index([ts])
+  @@index([type])
+  @@map("satellite_platform_stats")
+}
+
+model SatelliteFeatureValues {
+  id            Int               @id @default(autoincrement())
+  type          StatsSamplePeriod
+  version_group String            @db.VarChar(16) // major.minor, 'all' or 'other'
+  feature       String            @db.VarChar(64)
+  value         String            @db.VarChar(64)
+  user_count    Int
+  ts            DateTime          @default(now()) @db.DateTime(0)
+
+  @@index([feature, type, ts])
+  @@index([ts])
+  @@map("satellite_feature_values")
+}
+
+model SatelliteFeatureNumeric {
+  id            Int               @id @default(autoincrement())
+  type          StatsSamplePeriod
+  version_group String            @db.VarChar(16) // major.minor, 'all' or 'other'
+  feature       String            @db.VarChar(64)
+  users         Int // users reporting a value
+  nonzero_users Int // users with a value other than 0
+  sum           BigInt
+  mean          Float
+  p50           Float
+  p90           Float
+  p99           Float
+  max           Int
+  ts            DateTime          @default(now()) @db.DateTime(0)
+
+  @@index([feature, type, ts])
+  @@index([ts])
+  @@map("satellite_feature_numeric")
+}
+
 enum StatsSamplePeriod {
   day1  @map("1day")
   day7  @map("7day")

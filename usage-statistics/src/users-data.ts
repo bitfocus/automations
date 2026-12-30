@@ -1,11 +1,13 @@
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
-import { CompanionUsers, StatsSamplePeriod } from './prisma/client.js'
+import { CompanionUsers, SatelliteUsers, StatsSamplePeriod } from './prisma/client.js'
 import { DRY_RUN, runQuery } from './util.js'
 import type { AppStore } from './types.js'
 
-function translateResults(stats: any[], type: StatsSamplePeriod): Omit<CompanionUsers, 'id' | 'ts'>[] {
+type UserRow = Omit<CompanionUsers | SatelliteUsers, 'id' | 'ts'>
+
+function translateCompanionResults(stats: any[], type: StatsSamplePeriod): UserRow[] {
 	const regex = /^(\d+).(\d+).(\d+)/
 	const stableRegex = /^(.+)\+(\d+)-stable-(.+)/
 
@@ -121,34 +123,96 @@ function translateResults(stats: any[], type: StatsSamplePeriod): Omit<Companion
 	}))
 }
 
-function formatQuery(interval: string) {
-	return `SELECT COUNT(*) users, app_build FROM \`User\` WHERE app_name = 'companion' AND updatedAt >= DATE_SUB(CURRENT_DATE, interval ${interval}) GROUP BY app_build;`
+/**
+ * Satellite builds are reported as `3.9.0` for stable, and `3.9.0-817+a055972` (or similar) for others
+ */
+function translateSatelliteResults(stats: any[], type: StatsSamplePeriod): UserRow[] {
+	const stableRegex = /^v?(\d+\.\d+\.\d+)$/
+	const regex = /^v?(\d+\.\d+\.\d+)/
+
+	const sums = new Map<string, number>()
+	for (const { users, app_build } of stats) {
+		let id = 'other'
+
+		const stableMatch = stableRegex.exec(app_build ?? '')
+		if (stableMatch) {
+			id = `${stableMatch[1]}-stable`
+		} else {
+			const match = regex.exec(app_build ?? '')
+			if (match) id = match[1]
+		}
+
+		sums.set(id, (sums.get(id) ?? 0) + Number(users))
+	}
+
+	return Array.from(sums, ([version, user_count]) => ({ type, version, user_count }))
 }
 
-async function writeData(store: AppStore, stats: any[], type: StatsSamplePeriod) {
-	const data = translateResults(stats, type)
+interface UsersApp {
+	/** Value of `app_name` in the User table */
+	appName: string
+	label: string
+	/** Name used for collector output, such as dry-run files */
+	name: string
+	translate: (stats: any[], type: StatsSamplePeriod) => UserRow[]
+	insert: (store: AppStore, data: UserRow[]) => Promise<{ count: number }>
+}
+
+const COMPANION: UsersApp = {
+	appName: 'companion',
+	label: 'Users',
+	name: 'users',
+	translate: translateCompanionResults,
+	insert: async (store, data) => store.prismaDest.companionUsers.createMany({ data }),
+}
+
+const SATELLITE: UsersApp = {
+	appName: 'satellite',
+	label: 'Satellite Users',
+	name: 'satellite-users',
+	translate: translateSatelliteResults,
+	insert: async (store, data) => store.prismaDest.satelliteUsers.createMany({ data }),
+}
+
+function formatQuery(app: UsersApp, interval: string) {
+	return `SELECT COUNT(*) users, app_build FROM \`User\` WHERE app_name = '${app.appName}' AND updatedAt >= DATE_SUB(CURRENT_DATE, interval ${interval}) GROUP BY app_build;`
+}
+
+async function writeData(store: AppStore, app: UsersApp, stats: any[], type: StatsSamplePeriod) {
+	const data = app.translate(stats, type)
 
 	if (DRY_RUN) {
-		await writeFile(path.join(import.meta.dirname, `../dry-run/users-${type}.json`), JSON.stringify(data, null, 2))
+		await writeFile(
+			path.join(import.meta.dirname, `../dry-run/${app.name}-${type}.json`),
+			JSON.stringify(data, null, 2)
+		)
 	} else {
-		const res = await store.prismaDest.companionUsers.createMany({ data })
-		console.log(`Inserted ${res.count} records for users ${type}`)
+		const res = await app.insert(store, data)
+		console.log(`Inserted ${res.count} records for ${app.name} ${type}`)
 	}
 }
 
-export async function runUsers(store: AppStore): Promise<void> {
+async function runUsersFor(store: AppStore, app: UsersApp): Promise<void> {
 	await Promise.all([
-		runQuery('Users 30day', async () => {
-			const rows = await store.srcDb.query(formatQuery('30 day'))
-			await writeData(store, rows, StatsSamplePeriod.day30)
+		runQuery(`${app.label} 30day`, async () => {
+			const rows = await store.srcDb.query(formatQuery(app, '30 day'))
+			await writeData(store, app, rows, StatsSamplePeriod.day30)
 		}),
-		runQuery('Users 7day', async () => {
-			const rows = await store.srcDb.query(formatQuery('7 day'))
-			await writeData(store, rows, StatsSamplePeriod.day7)
+		runQuery(`${app.label} 7day`, async () => {
+			const rows = await store.srcDb.query(formatQuery(app, '7 day'))
+			await writeData(store, app, rows, StatsSamplePeriod.day7)
 		}),
-		runQuery('Users 1day', async () => {
-			const rows = await store.srcDb.query(formatQuery('24 hour'))
-			await writeData(store, rows, StatsSamplePeriod.day1)
+		runQuery(`${app.label} 1day`, async () => {
+			const rows = await store.srcDb.query(formatQuery(app, '24 hour'))
+			await writeData(store, app, rows, StatsSamplePeriod.day1)
 		}),
 	])
+}
+
+export async function runUsers(store: AppStore): Promise<void> {
+	await runUsersFor(store, COMPANION)
+}
+
+export async function runSatelliteUsers(store: AppStore): Promise<void> {
+	await runUsersFor(store, SATELLITE)
 }

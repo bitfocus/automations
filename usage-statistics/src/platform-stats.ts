@@ -1,11 +1,36 @@
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
-import { CompanionPlatformStats, StatsSamplePeriod } from './prisma/client.js'
+import { CompanionPlatformStats, SatellitePlatformStats, StatsSamplePeriod } from './prisma/client.js'
 import { DRY_RUN, runQuery } from './util.js'
 import type { AppStore } from './types.js'
 
-function translateResults(stats: any[], type: StatsSamplePeriod): Omit<CompanionPlatformStats, 'id' | 'ts'>[] {
+type PlatformStatsRow = Omit<CompanionPlatformStats | SatellitePlatformStats, 'id' | 'ts'>
+
+interface PlatformStatsApp {
+	/** Value of `app_name` in the User table */
+	appName: string
+	label: string
+	/** Name used for collector output, such as dry-run files */
+	name: string
+	insert: (store: AppStore, data: PlatformStatsRow[]) => Promise<{ count: number }>
+}
+
+const COMPANION: PlatformStatsApp = {
+	appName: 'companion',
+	label: 'Platform Stats',
+	name: 'platform-stats',
+	insert: async (store, data) => store.prismaDest.companionPlatformStats.createMany({ data }),
+}
+
+const SATELLITE: PlatformStatsApp = {
+	appName: 'satellite',
+	label: 'Satellite Platform Stats',
+	name: 'satellite-platform-stats',
+	insert: async (store, data) => store.prismaDest.satellitePlatformStats.createMany({ data }),
+}
+
+function translateResults(stats: any[], type: StatsSamplePeriod): PlatformStatsRow[] {
 	const groupedStats: Record<string, number> = {}
 
 	for (const { users, os_platform, os_release } of stats) {
@@ -39,37 +64,45 @@ function translateResults(stats: any[], type: StatsSamplePeriod): Omit<Companion
 	})
 }
 
-function formatQuery(interval: string) {
-	return `SELECT COUNT(*) users, os_platform, os_release FROM \`User\` WHERE app_name = 'companion' AND updatedAt >= DATE_SUB(CURRENT_DATE, interval ${interval}) GROUP BY os_platform, os_release;`
+function formatQuery(app: PlatformStatsApp, interval: string) {
+	return `SELECT COUNT(*) users, os_platform, os_release FROM \`User\` WHERE app_name = '${app.appName}' AND updatedAt >= DATE_SUB(CURRENT_DATE, interval ${interval}) GROUP BY os_platform, os_release;`
 }
 
-async function writeData(store: AppStore, stats: any[], type: StatsSamplePeriod) {
+async function writeData(store: AppStore, app: PlatformStatsApp, stats: any[], type: StatsSamplePeriod) {
 	const data = translateResults(stats, type)
 
 	if (DRY_RUN) {
 		await writeFile(
-			path.join(import.meta.dirname, `../dry-run/platform-stats-${type}.json`),
+			path.join(import.meta.dirname, `../dry-run/${app.name}-${type}.json`),
 			JSON.stringify(data, null, 2)
 		)
 	} else {
-		const res = await store.prismaDest.companionPlatformStats.createMany({ data })
-		console.log(`Inserted ${res.count} records for platform stats ${type}`)
+		const res = await app.insert(store, data)
+		console.log(`Inserted ${res.count} records for ${app.name} ${type}`)
 	}
 }
 
-export async function runPlatformStats(store: AppStore): Promise<void> {
+async function runPlatformStatsFor(store: AppStore, app: PlatformStatsApp): Promise<void> {
 	await Promise.all([
-		runQuery('Platform Stats 30day', async () => {
-			const rows = await store.srcDb.query(formatQuery('30 day'))
-			await writeData(store, rows, StatsSamplePeriod.day30)
+		runQuery(`${app.label} 30day`, async () => {
+			const rows = await store.srcDb.query(formatQuery(app, '30 day'))
+			await writeData(store, app, rows, StatsSamplePeriod.day30)
 		}),
-		runQuery('Platform Stats 7day', async () => {
-			const rows = await store.srcDb.query(formatQuery('7 day'))
-			await writeData(store, rows, StatsSamplePeriod.day7)
+		runQuery(`${app.label} 7day`, async () => {
+			const rows = await store.srcDb.query(formatQuery(app, '7 day'))
+			await writeData(store, app, rows, StatsSamplePeriod.day7)
 		}),
-		runQuery('Platform Stats 1day', async () => {
-			const rows = await store.srcDb.query(formatQuery('24 hour'))
-			await writeData(store, rows, StatsSamplePeriod.day1)
+		runQuery(`${app.label} 1day`, async () => {
+			const rows = await store.srcDb.query(formatQuery(app, '24 hour'))
+			await writeData(store, app, rows, StatsSamplePeriod.day1)
 		}),
 	])
+}
+
+export async function runPlatformStats(store: AppStore): Promise<void> {
+	await runPlatformStatsFor(store, COMPANION)
+}
+
+export async function runSatellitePlatformStats(store: AppStore): Promise<void> {
+	await runPlatformStatsFor(store, SATELLITE)
 }
